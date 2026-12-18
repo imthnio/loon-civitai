@@ -1,0 +1,84 @@
+#!name = Civitai 去广告
+#!desc = 去除 Civitai 网页（Safari）与 App 内的 Sparteo 联盟广告、站内推广卡片、Civitai Direct 自营广告，并拦截 Google Analytics、Cloudflare RUM、Faro 遥测与广告联盟域名。广告位被直接隐藏，不依赖元素规则，不碰 image.civitai.com 的模型预览图和站点 API。需开启 MITM 并信任证书。
+#!openUrl = https://github.com/imthnio/loon-civitai
+#!author = imthnio
+#!tag = Civitai, 去广告, 隐私
+#!type = normal
+#!loon_version = 3.5.1(983)
+#!system = iOS,iPadOS,macOS
+#!homepage = https://github.com/imthnio/loon-civitai
+#!icon = https://raw.githubusercontent.com/imthnio/loon-civitai/main/App-Icons/civitai.png
+#!date = 2026-12-18
+
+[Rule]
+# ── 0. 让需要复写的域名走 TCP ─────────────────────────────────────────────
+# Safari / WKWebView 对 Cloudflare 站点常用 HTTP/3（QUIC/UDP 443），Loon 无法解密 QUIC。
+# 只拒绝这些主站域名和 Sparteo 加载脚本的 UDP 443，浏览器会自动回落 TCP，复写才能生效。
+AND,((DOMAIN,civitai.com),(PROTOCOL,UDP),(DEST-PORT,443)),REJECT
+AND,((DOMAIN,www.civitai.com),(PROTOCOL,UDP),(DEST-PORT,443)),REJECT
+AND,((DOMAIN,civitai.red),(PROTOCOL,UDP),(DEST-PORT,443)),REJECT
+AND,((DOMAIN,www.civitai.red),(PROTOCOL,UDP),(DEST-PORT,443)),REJECT
+AND,((DOMAIN,civitai.green),(PROTOCOL,UDP),(DEST-PORT,443)),REJECT
+AND,((DOMAIN,civitared.com),(PROTOCOL,UDP),(DEST-PORT,443)),REJECT
+AND,((DOMAIN,www.flashb.id),(PROTOCOL,UDP),(DEST-PORT,443)),REJECT
+
+# ── 1. Civitai Direct：站方自营广告投放、曝光与点击回传 ─────────────────────
+# 对应 advertising.civitai.com/api/v1/serve、/view、/engagement 以及广告素材接口
+DOMAIN,advertising.civitai.com,REJECT
+
+# ── 2. Sparteo / Actirise / hbdbrk：Civitai 网页当前实际使用的联盟广告 ────────
+# www.flashb.id/universal/*.js 加载器由 [Rewrite] 返回空壳，不能整域拦截，否则页面会进入“广告被拦截”占位状态
+DOMAIN,srv.flashb.id,REJECT
+DOMAIN,tn.flashb.id,REJECT
+DOMAIN-SUFFIX,sparteo.com,REJECT
+DOMAIN-SUFFIX,sparteo.io,REJECT
+DOMAIN-SUFFIX,bricks-co.com,REJECT
+DOMAIN-SUFFIX,actirise.com,REJECT
+DOMAIN-SUFFIX,bidder.id,REJECT
+DOMAIN-SUFFIX,tpdads.com,REJECT
+DOMAIN-SUFFIX,4dex.io,REJECT
+
+# ── 3. 联盟广告可能调用的竞价、身份同步与广告投放域名 ──────────────────────
+DOMAIN-SUFFIX,amazon-adsystem.com,REJECT
+DOMAIN-SUFFIX,doubleclick.net,REJECT
+DOMAIN-SUFFIX,googlesyndication.com,REJECT
+DOMAIN-SUFFIX,googletagservices.com,REJECT
+DOMAIN,imasdk.googleapis.com,REJECT
+DOMAIN,c2shb.ssp.yahoo.com,REJECT
+DOMAIN-SUFFIX,id5-sync.com,REJECT
+DOMAIN-SUFFIX,first-id.fr,REJECT
+DOMAIN-SUFFIX,pubcid.org,REJECT
+DOMAIN-SUFFIX,utiq-mtp.com,REJECT
+
+# ── 4. 统计与遥测：广告归因、访问统计、前端性能上报 ────────────────────────
+DOMAIN-SUFFIX,google-analytics.com,REJECT
+DOMAIN-SUFFIX,googletagmanager.com,REJECT
+DOMAIN-SUFFIX,cloudflareinsights.com,REJECT
+DOMAIN,faro.civitai.com,REJECT
+# Google Funding Choices 同意弹窗（广告同意管理框架）；不加载它也可避免同意弹窗
+DOMAIN,fundingchoicesmessages.google.com,REJECT
+
+[Rewrite]
+# ── A. 给 Sparteo 加载器返回 200 空壳脚本 ──────────────────────────────────
+# Civitai 的 React 广告组件用 <script onLoad> 判断广告是否被拦截。直接拒绝会让它认为广告被 block，
+# 从而把广告位换成“Support Civitai creators”站内推广图并保留大块占位。返回合法 JS 空壳后 onLoad 正常触发，
+# 广告 SDK 的主包从未被请求，广告位回到可被 CSS 折叠的普通占位 div。
+response if ${url} ~= /^https:\/\/www\.flashb\.id\/universal\/[A-Za-z0-9._-]+\.js(?:[?#].*)?$/ then response.body.mock("javascript", `window._hbdbrk=window._hbdbrk||[];`, 200)
+
+# 若页面、缓存或手动访问仍请求 Sparteo 主包、样式、竞价接口，一律拒绝，防止广告在 Safari 内渲染
+request if ${url} ~= /^https:\/\/www\.flashb\.id\/(?:assets|bidder)\// then reject(404)
+
+# ── B. Cloudflare Web Analytics 第一方回传端点 ─────────────────────────────
+request if ${url} ~= /^https:\/\/(?:www\.)?(?:civitai\.(?:com|red|green)|civitared\.com)\/cdn-cgi\/rum(?:[?#].*)?$/ then reject(204)
+
+# ── C. 向 Civitai HTML 文档注入清理样式 ────────────────────────────────────
+# 1) .civ-p / ad-*：Sparteo 通用占位（横幅、侧栏、信息流、底部胶粘）
+# 2) Support Civitai creators：广告被拦时的兜底站内推广图，兼容外部拦截器同时生效的情况
+# 3) min-w-80 卡片：信息流 masonry 里插入的 “Become a Member to turn off ads today.” 推广卡
+# 4) advertising.civitai.com/api/v1/engagement：civitai.red 等红色线路直接渲染的自营广告
+# 只注入 CSS，不改动站点 JS、接口响应与图片 CDN，模型浏览、下载、生成等原有功能不受影响
+response if ${url} ~= /^https:\/\/(?:www\.)?(?:civitai\.(?:com|red|green)|civitared\.com)\// && ${response.header['Content-Type']} ~= /^text\/html(?:\s*;|$)/i then response.body.replace(/<\/head>/i, `<style id="loon-civitai-clean">.civ-p,[class^='ad-'],[data-adhesive-ad],ins.adsbygoogle,[id^='google_ads_iframe'],iframe[hbdbrk],iframe[data-actirise],iframe[id^='fb-'],a[aria-label='visit advertiser'],img[alt='advertisement']{display:none!important}img[alt='Support Civitai creators']{display:none!important}div:has(>a[href='/pricing']>img[alt='Support Civitai creators']){display:none!important}div.mx-auto.min-w-80.justify-between.gap-2.border.p-2.shadow:has(img[alt='Civitai logo']){display:none!important}a[href^='https://advertising.civitai.com/api/v1/engagement']{display:none!important}div:has(>a[href^='https://advertising.civitai.com/api/v1/engagement']){display:none!important}</style></head>`)
+
+[Mitm]
+# 只解密需要复写的域名；image.civitai.com、blobs-b2.civitai.com 等图片/媒体 CDN 不经过 MITM，不影响加载速度
+hostname = civitai.com, www.civitai.com, civitai.red, www.civitai.red, civitai.green, www.civitai.green, civitared.com, www.civitared.com, www.flashb.id
