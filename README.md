@@ -36,9 +36,10 @@ https://raw.githubusercontent.com/imthnio/loon-civitai/main/Plugins/Civitai.lpx
 
 - **模型页 / 版本页悬浮按钮**：`/models/{id}`、`/models/{id}/{slug}`、`/model-versions/{id}`。站内 SPA 切换模型或版本会跟着刷新，离开模型页自动隐藏。
 - **版本下拉与文件列表**：读取 Civitai 公开接口 `GET /api/v1/models/{id}`，列出全部版本和文件；付费/早鸟版本在选项末尾标「需 Buzz」。
+- **默认选可直下的版本**：从模型页进入（URL 未指定版本）时，自动选中最新一个不在 Buzz 权益期、且有文件的版本，避免最新版要 Buzz、旧版免费时一点下载就跳去充值弹窗；URL 显式带 `?modelVersionId=` 或从 `/model-versions/{id}` 进入时仍以指定版本为准。
 - **一键主文件**：默认选中 `primary` 文件，点击走官方下载端点 `GET /api/download/models/{versionId}?fileId={fileId}`，由 Civitai 307 到签名 R2 地址，交给系统下载。
 - **每个文件独立下载**：显示文件名、类型、精度/量化、大小；每行都有下载按钮和复制直链按钮。
-- **状态提示**：读取版本的 `paidAccess` / `earlyAccessDeadline`，仍在 Buzz 权益期时显示「Buzz 权益版本」。
+- **状态提示**：读取版本的 `paidAccess` / `earlyAccessDeadline`，仍在 Buzz 权益期时显示「Buzz 权益版本」并附「打开官方解锁页」入口；自动跳过了需 Buzz 的新版本时，会说明已选中的可直下版本。
 - **移动端适配**：320px 小屏无横向溢出；适配刘海安全区；支持 Esc / 点击遮罩关闭。
 - **Shadow DOM 隔离**：面板的 HTML/CSS 不污染 Civitai 页面，也不受站点样式影响。
 
@@ -56,7 +57,7 @@ https://raw.githubusercontent.com/imthnio/loon-civitai/main/Plugins/Civitai.lpx
 
 - **公开/免费版本**：真正可用。已实测 `307 → R2 签名地址 → Range GET 206`，能取到文件字节。
 - **Buzz 权益版本**：明确提示，不伪造「已解锁」；仍保留官方直链，作者本人或已购账号可直接下载。
-- 其他情况可以在版本下拉里选同模型不带「需 Buzz」的旧版本，或正常解锁目标版本。
+- 同模型有旧版免费时，面板默认就会选可直下的那个；也可以在版本下拉里手动切换。只有全部版本都在 Buzz 权益期时才需要正常解锁目标版本。
 
 ## 工作方式
 

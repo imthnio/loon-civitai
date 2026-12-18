@@ -120,6 +120,7 @@
     '.cv-notice strong { font-weight: 700; }',
     '.cv-notice.cv-warn { border-color: rgba(251,191,36,.22); background: rgba(251,191,36,.08); color: #f8d27a; }',
     '.cv-notice.cv-ok { border-color: rgba(110,231,160,.16); background: rgba(110,231,160,.06); color: #a5e9c0; }',
+    '.cv-notice .cv-unlock { display: inline-block; margin-left: 6px; color: #ffe08a; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }',
     '',
     '.cv-primary { display: flex; align-items: center; gap: 11px; width: 100%; margin-bottom: 16px; padding: 11px 12px; border-radius: 14px; border: 1px solid rgba(255,255,255,.3); background: linear-gradient(135deg, #ffe073 0%, #f0b70a 100%); color: #181407; box-shadow: 0 9px 26px rgba(240,183,10,.18), inset 0 1px 0 rgba(255,255,255,.5); transition: transform .15s ease, filter .15s ease; }',
     '.cv-primary:hover { filter: brightness(1.035); transform: translateY(-1px); }',
@@ -253,6 +254,13 @@
       if (!isNaN(deadline) && deadline > Date.now()) return true;
     }
     return false;
+  }
+
+  // A version the official download endpoint will hand out without a Buzz
+  // entitlement: not inside an active paid/early-access window, and has files.
+  function isDirectlyDownloadable(version) {
+    if (!version || isPaidActive(version)) return false;
+    return Array.isArray(version.files) && version.files.length > 0;
   }
 
   function buildDownloadUrl(version, file) {
@@ -453,12 +461,21 @@
     if (version && isPaidActive(version)) {
       html +=
         '<div class="cv-notice cv-warn">' + ICONS.lock +
-          '<div><strong>Buzz 权益版本</strong> · Civitai 服务端会校验 Blue / Green Buzz 权益；已解锁或创作者账号可直接下载。</div>' +
+          '<div><strong>Buzz 权益版本</strong> · Civitai 服务端会校验 Blue / Green Buzz 权益；已解锁或创作者账号可直接下载。' +
+          '<a class="cv-unlock" href="/model-versions/' + esc(version.id) + '" target="_blank" rel="noopener">打开官方解锁页</a></div>' +
         '</div>';
     } else {
+      var newest = versions[0];
+      var skippedGated =
+        newest && String(newest.id) !== String(version.id) && isPaidActive(newest);
       html +=
         '<div class="cv-notice cv-ok">' + ICONS.check +
-          '<div><strong>直链就绪</strong> · 由 Civitai 下发原文件；需要登录的版本沿用当前账号。</div>' +
+          '<div><strong>直链就绪</strong> · 由 Civitai 下发原文件；需要登录的版本沿用当前账号。' +
+          (skippedGated
+            ? '<br>最新版本 <strong>' + esc(newest.name || 'v1') + '</strong> 需 Buzz，已默认选中可直下的 <strong>' +
+              esc(version.name || '当前版本') + '</strong>，可在上方切换。'
+            : '') +
+          '</div>' +
         '</div>';
     }
 
@@ -581,6 +598,17 @@
           for (var i = 0; i < model.modelVersions.length; i++) {
             if (String(model.modelVersions[i].id) === String(preferred)) {
               picked = model.modelVersions[i];
+              break;
+            }
+          }
+        }
+        if (!picked) {
+          // No version pinned in the URL: prefer the newest version that the
+          // official endpoint will serve without a Buzz entitlement, so the
+          // panel does not default the user into a recharge prompt.
+          for (var d = 0; d < model.modelVersions.length; d++) {
+            if (isDirectlyDownloadable(model.modelVersions[d])) {
+              picked = model.modelVersions[d];
               break;
             }
           }
