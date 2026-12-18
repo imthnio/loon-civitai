@@ -79,7 +79,7 @@ request if ${url} ~= /^https:\/\/(?:www\.)?(?:civitai\.(?:com|red|green)|civitar
 # 1) 所有 Civitai HTML 文档注入 <style id="loon-civitai-clean">，隐藏广告、占位与推广卡片
 # 2) 模型页/版本页再注入直链面板；脚本检查 __NEXT_DATA__，非模型页不加载面板
 # 只处理 text/html；站点 API、JSON、图片/媒体 CDN 保持原样
-response if ${url} ~= /^https:\/\/(?:www\.)?(?:civitai\.(?:com|red|green)|civitared\.com)\//i && ${response.header['Content-Type']} ~= /^text\/html(?:\s*;|$)/i then script("https://raw.githubusercontent.com/imthnio/loon-civitai/main/scripts/civitai-direct.js") with tag="CivitaiPageAndDownload", timeout=15, requires_body=true
+response if ${url} ~= /^https:\/\/(?:www\.)?(?:civitai\.(?:com|red|green)|civitared\.com)\//i && ${response.header['Content-Type']} ~= /^text\/html(?:\s*;|$)/i then script("https://raw.githubusercontent.com/imthnio/loon-civitai/5f869cef9d539a66624982d690dd6f6df658cefe/scripts/civitai-direct.js") with tag="CivitaiPageAndDownload", timeout=15, requires_body=true
 
 [Mitm]
 # 只解密需要复写的域名；image.civitai.com、blobs-b2.civitai.com 等图片/媒体 CDN 不经过 MITM，不影响加载速度
